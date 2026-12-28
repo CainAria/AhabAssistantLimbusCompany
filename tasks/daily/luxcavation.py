@@ -172,33 +172,24 @@ def thread_luxcavation(combat_count: int = 1):
                     if skip_positions:
                         # 取 y 与当前关卡行最接近的那个
                         best = min(skip_positions, key=lambda p: abs(p[1] - lv[1]))
+                        _click_x = int(best[0])
+                        _click_y = int(best[1])
                         log.debug(
-                            f"{log_prefix}关卡列表找到 Skip Battle: '{best[2]}' @ ({best[0]:.0f},{best[1]:.0f}), "
+                            f"{log_prefix}关卡列表找到 Skip Battle: '{best[2]}' @ ({_click_x},{_click_y}), "
                             f"对应关卡行 y={lv[1]}"
                         )
-                        # Bug C fix: hover → 前台激活 → 偏移点击
-                        import win32api as _w32api, win32con as _w32con
-                        from module.game_and_screen import screen as _scr
-                        _hwnd = _scr.handle.hwnd
-                        _click_x = int(max(best[0] - 30, 10))
-                        _click_y = int(best[1])
-                        # 发送 WM_MOUSEMOVE 让 Unity EventSystem 把指针移到按钮上
-                        _w32api.SendMessage(_hwnd, _w32con.WM_MOUSEMOVE, 0,
-                                            _w32api.MAKELONG(_click_x, _click_y))
-                        sleep(0.1)
-                        # 拉到前台（让 Unity 接受焦点后更新 Input.mousePosition）
-                        if not _scr.handle.isActive:
-                            _scr.handle.setForeground()
-                            sleep(0.4)
-                        # 点击
-                        auto.mouse_click(_click_x, _click_y)
+                        # Bug C fix: 换用前台 Input（pyautogui）真实鼠标点击，绕开 BackgroundInput WM 消息热区问题
+                        from module.automation.input_handlers.input import Input as _FgInput
+                        from module.game_and_screen import screen as _scr_fg
+                        _scr_fg.handle.setForeground()
+                        sleep(0.3)
+                        _FgInput().mouse_click(_click_x, _click_y)
                         sleep(0.5)
-                        # Bug A fix: 删除 inner_ocr 弹框检测，直接等待结算
+                        # 等待结算页出现（优先 clear_rewards_thread，备选 battle_finish_confirm）
                         for _w in range(30):
                             if auto.take_screenshot() is None:
                                 sleep(0.3)
                                 continue
-                            # Bug B fix: 优先 clear_rewards_thread，备选 battle_finish_confirm
                             if auto.click_element("battle/clear_rewards_thread_assets.png"):
                                 log.debug(f"{log_prefix}第 {lv_idx + 1} 关跳过战斗结算已确认")
                                 sleep(0.5)
