@@ -452,6 +452,9 @@ class ConfigModel(BaseModel):
     use_continuous_combat_select: int
     """一场连续作战的最大次数"""
 
+    use_skip_battle: bool
+    """纽本是否跳过战斗"""
+
     thread_day_1: int
     """周一纽本队伍"""
 

@@ -256,6 +256,14 @@
         <translation>Thread Luxcavation Teams</translation>
     </message>
     <message>
+        <source>纽本跳过战斗</source>
+        <translation>Thread Skip Battle</translation>
+    </message>
+    <message>
+        <source>开启后在纽本中使用跳过战斗按钮，配合连续作战×3使用可一键领取3次奖励</source>
+        <translation>When enabled, uses the Skip Battle button in Thread Luxcavation. Use with Consecutive Battle ×3 to claim all 3 daily rewards instantly.</translation>
+    </message>
+    <message>
         <location filename="../app/page_card.py" line="372"/>
         <source>葛朗台模式</source>
         <translation>Grandet mode</translation>

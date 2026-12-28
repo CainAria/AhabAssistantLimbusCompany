@@ -225,6 +225,14 @@ class PageDailyTask(PageCard):
         self.coutinuous_combat.combo_box.setFixedWidth(100)
         self.coutinuous_combat.add_items(coutinuous_times, BaseComboBox.times_text)
 
+        self.skip_battle = BaseCheckBox(
+            "use_skip_battle",
+            None,
+            QT_TRANSLATE_NOOP("BaseCheckBox", "纽本跳过战斗"),
+            center=False,
+            tips=QT_TRANSLATE_NOOP("BaseCheckBox", "开启后在纽本中使用跳过战斗按钮，配合连续作战×3使用可一键领取3次奖励"),
+        )
+
         self.targeted_teaming_EXP = BaseCheckBox(
             "targeted_teaming_EXP",
             None,
@@ -294,6 +302,7 @@ class PageDailyTask(PageCard):
         self.vbox_general.addWidget(self.thread_count)
         self.vbox_general.addWidget(self.team_select)
         self.vbox_general.addWidget(self.coutinuous_combat)
+        self.vbox_general.addWidget(self.skip_battle)
 
         self.vbox_advanced.addWidget(self.targeted_teaming_EXP)
         self.vbox_advanced.addWidget(self.EXP_day_1_2)
@@ -315,6 +324,7 @@ class PageDailyTask(PageCard):
         self.thread_count.retranslateUi()
         self.team_select.retranslateUi()
         self.coutinuous_combat.retranslateUi()
+        self.skip_battle.retranslateUi()
         self.targeted_teaming_EXP.retranslateUi()
         self.targeted_teaming_thread.retranslateUi()
 

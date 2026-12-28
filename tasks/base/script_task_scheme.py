@@ -63,7 +63,13 @@ def onetime_thread_process(combat_count: int = 1):
         team = cfg.get_value(f"thread_day_{get_day_of_week()}")
     else:
         team = cfg.daily_teams
-    thread_luxcavation(combat_count)
+    lux_result = thread_luxcavation(combat_count)
+    if lux_result == "skipped":
+        # 跳过战斗模式：奖励已在结算界面领取，无需选队与进战
+        log.debug("纽本已通过跳过战斗完成，跳过选队与战斗流程")
+        back_init_menu()
+        make_enkephalin_module()
+        return
     select_battle_team(team)
     if battle.to_battle() is False:
         return False
