@@ -175,33 +175,124 @@ def thread_luxcavation(combat_count: int = 1):
                         _click_x = int(best[0])
                         _click_y = int(best[1])
                         log.debug(
-                            f"{log_prefix}关卡列表找到 Skip Battle: '{best[2]}' @ ({_click_x},{_click_y}), "
-                            f"对应关卡行 y={lv[1]}"
+                            f"{log_prefix}找到 Skip Battle \"{best[2]}\" @ ({_click_x},{_click_y}), "
+                            f"lv_y={lv[1]:.1f}"
                         )
-                        # Bug C fix: 换用前台 Input（pyautogui）真实鼠标点击，绕开 BackgroundInput WM 消息热区问题
-                        from module.automation.input_handlers.input import Input as _FgInput
-                        from module.game_and_screen import screen as _scr_fg
-                        _scr_fg.handle.setForeground()
-                        sleep(0.3)
-                        _FgInput().mouse_click(_click_x, _click_y)
-                        sleep(0.5)
-                        # 等待结算页出现（优先 clear_rewards_thread，备选 battle_finish_confirm）
-                        for _w in range(30):
+
+                        def _force_fg_click(cx, cy):
+                            """前台强制置前 + 去透明 + AttachThreadInput + pyautogui 点击客户区坐标。"""
+                            import ctypes
+                            import win32gui as _w32gui
+                            import win32process as _w32proc
+                            import win32api as _w32api
+                            import win32con as _w32con
+                            from module.automation.input_handlers.input import Input as _FgIn
+                            from module.game_and_screen import screen as _scr_fg
+
+                            hwnd = _scr_fg.handle.hwnd
+                            # 1. 允许任意进程设置前台
+                            ctypes.windll.user32.AllowSetForegroundWindow(-1)
+                            # 2. 若最小化则恢复
+                            if _scr_fg.handle.isMinimized:
+                                _w32gui.ShowWindow(hwnd, 9)   # SW_RESTORE
+                                sleep(0.5)
+                            # 3. 去除 WS_EX_TRANSPARENT（click-through），防止物理点击穿窗
+                            _scr_fg.handle.set_window_transparent(False)
+                            # 4. AttachThreadInput 强制置前（绕过 Win10 前台锁）
+                            fg_hwnd = _w32gui.GetForegroundWindow()
+                            fg_tid = _w32proc.GetWindowThreadProcessId(fg_hwnd)[0]
+                            my_tid = _w32api.GetCurrentThreadId()
+                            if fg_hwnd != hwnd and fg_tid != my_tid:
+                                try:
+                                    _w32proc.AttachThreadInput(my_tid, fg_tid, True)
+                                    _w32gui.BringWindowToTop(hwnd)
+                                    _w32gui.SetForegroundWindow(hwnd)
+                                except Exception as _e:
+                                    log.debug(f"[Skip fg] AttachThreadInput 失败: {_e}")
+                                finally:
+                                    try:
+                                        _w32proc.AttachThreadInput(my_tid, fg_tid, False)
+                                    except Exception:
+                                        pass
+                            else:
+                                try:
+                                    _w32gui.SetForegroundWindow(hwnd)
+                                except Exception:
+                                    pass
+                            sleep(1.5)
+                            # 5. 记录坐标换算（帮助诊断 DPI 问题）
+                            try:
+                                client_rect = _scr_fg.handle.rect(True)
+                                abs_x = cx + client_rect[0]
+                                abs_y = cy + client_rect[1]
+                                log.debug(
+                                    f"[Skip fg] 客户区({cx},{cy}) → 屏幕({abs_x},{abs_y}), "
+                                    f"客户区原点=({client_rect[0]},{client_rect[1]})"
+                                )
+                            except Exception:
+                                pass
+                            # 6. pyautogui 物理点击（pos_offset 内部换算）
+                            _FgIn().mouse_click(cx, cy)
+                            sleep(1.0)
+
+                        # 先用 BackgroundInput（同弹窗内 Enter/连续战斗按钮使用相同路径，已验证）
+                        log.debug(f"{log_prefix}BackgroundInput 点击 Skip Battle @ ({_click_x},{_click_y})")
+                        auto.mouse_click(_click_x, _click_y)
+
+                        # 验证画面是否变化，最多升级 2 次为前台强制点击
+                        _fg_attempted = 0
+                        for _attempt in range(3):
+                            sleep(1.0)
+                            if auto.take_screenshot() is None:
+                                sleep(0.3)
+                                continue
+                            # 结算页命中 → 确认
+                            if auto.click_element("battle/clear_rewards_thread_assets.png"):
+                                log.debug(f"{log_prefix}第{lv_idx+1}关 Skip Battle 结算已确认（尝试{_attempt+1}）")
+                                sleep(0.5)
+                                return "skipped"
+                            if auto.click_element("battle/battle_finish_confirm_assets.png"):
+                                log.debug(f"{log_prefix}第{lv_idx+1}关 Skip Battle 结算确认备选（尝试{_attempt+1}）")
+                                sleep(0.5)
+                                return "skipped"
+                            # 进了编队 → skip 未触发，让策略2处理
+                            if auto.find_element("teams/identify_assets.png"):
+                                log.debug(f"{log_prefix}Skip Battle 点击后检测到编队界面，回退正常流程")
+                                return True
+                            # OCR 检测 Skip Battle 是否仍在（画面未变 → 点击未成功）
+                            still = _find_all_skip_battle_positions(auto.screenshot)
+                            if still and _fg_attempted < 2:
+                                _fg_attempted += 1
+                                log.debug(
+                                    f"{log_prefix}Skip Battle 仍可见，升级前台强制点击 "
+                                    f"({_fg_attempted}/2)"
+                                )
+                                _force_fg_click(_click_x, _click_y)
+                            # 若 Skip Battle 消失但结算页未命中，给游戏多点时间
+                        # 长等待：等结算页确认
+                        for _w in range(60):
                             if auto.take_screenshot() is None:
                                 sleep(0.3)
                                 continue
                             if auto.click_element("battle/clear_rewards_thread_assets.png"):
-                                log.debug(f"{log_prefix}第 {lv_idx + 1} 关跳过战斗结算已确认")
+                                log.debug(f"{log_prefix}第{lv_idx+1}关 Skip Battle 结算已确认（长等）")
                                 sleep(0.5)
                                 return "skipped"
                             if auto.click_element("battle/battle_finish_confirm_assets.png"):
-                                log.debug(f"{log_prefix}第 {lv_idx + 1} 关跳过战斗结算已确认(备选)")
+                                log.debug(f"{log_prefix}第{lv_idx+1}关 Skip Battle 结算确认备选（长等）")
                                 sleep(0.5)
                                 return "skipped"
+                            if auto.find_element("teams/identify_assets.png"):
+                                log.debug(f"{log_prefix}Skip Battle 长等待中检测到编队界面，回退")
+                                return True
                             sleep(0.5)
-                        log.debug(f"{log_prefix}第 {lv_idx + 1} 关等待结算超时，仍视为跳过")
-                        return "skipped"
-                    log.debug(f"{log_prefix}关卡列表未找到 Skip Battle 文字，回退点击关卡图标")
+                        log.warning(
+                            f"{log_prefix}第{lv_idx+1}关 Skip Battle 结算等待超时，回退策略2"
+                        )
+                        # 超时不盲返回，回退到策略2（点击关卡图标正常进入）
+                    else:
+                        log.debug(f"{log_prefix}未找到 Skip Battle 文字，回退策略2")
+
 
                 # ---- 策略2（回退）：点击关卡图标进入编队 ----
                 auto.mouse_click(lv[0], lv[1])
