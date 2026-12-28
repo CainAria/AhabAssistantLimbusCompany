@@ -143,23 +143,27 @@ def thread_luxcavation(combat_count: int = 1):
             for retry in range(3):
                 log.debug(f"{log_prefix}尝试第 {lv_idx + 1} 关 (x={lv[0]}, y={lv[1]}), 第 {retry + 1}/3 次")
                 auto.mouse_click(lv[0], lv[1])
-                sleep(1)
+                sleep(1.5)  # 等待 Enter/Skip Battle overlay 完整渲染
                 auto.mouse_to_blank()
                 for _ in range(10):
                     if auto.take_screenshot() is None:
                         sleep(0.3)
                         continue
+                    # 诊断：打印原始 OCR 识别结果，帮助确认按钮文本是否被正确识别
+                    _raw_ocr = auto._run_ocr_for_text()
+                    log.debug(f"{log_prefix}overlay OCR 原始结果: {_raw_ocr}")
                     # 优先检测 Enter/Skip Battle 弹框（比编队界面更早出现）
                     # 注意：不能用 find_language_text，它按程序语言过滤中/英文，
                     # 英文客户端下中文关键词永远不命中；这里用 find_text_element 同时匹配两种语言。
                     skip_pos = auto.find_text_element(["跳过战斗", "Skip Battle"])
                     enter_pos = auto.find_text_element(["进入战斗", "Enter Battle", "Enter"])
                     if skip_pos and enter_pos:
-                        # 弹框内 Enter 在上、Skip Battle 在下；做一次防御性校验，
-                        # 若坐标异常（Skip 不在 Enter 下方且间距不大），视为误识别。
-                        if not (skip_pos[1] > enter_pos[1] and skip_pos[1] - enter_pos[1] < 300 * (cfg.set_win_size / 1440)):
-                            log.debug(f"{log_prefix}OCR 按钮坐标异常 skip={skip_pos} enter={enter_pos}，忽略本次")
+                        # 只校验方向：Skip Battle 必须在 Enter 下方（Y 坐标更大）
+                        if not (skip_pos[1] > enter_pos[1]):
+                            log.debug(f"{log_prefix}OCR 按钮坐标方向异常 skip={skip_pos} enter={enter_pos}，忽略本次")
                             skip_pos = False
+                        else:
+                            log.debug(f"{log_prefix}OCR 坐标校验通过 skip={skip_pos} enter={enter_pos} gap={skip_pos[1]-enter_pos[1]}px")
                     if skip_pos:
                         if cfg.use_skip_battle:
                             log.debug(f"{log_prefix}第 {lv_idx + 1} 关检测到跳过战斗按钮，执行跳过")
