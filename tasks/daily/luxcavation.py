@@ -132,82 +132,91 @@ def thread_luxcavation(combat_count: int = 1):
     """
 
     def _click_level_targets(level: list, log_prefix: str):
-        """点击关卡入口，等待 Enter/Skip Battle 弹框或编队界面。
+        """点击关卡入口。
+
+        若 use_skip_battle=True，先 OCR 关卡列表页找 "Skip Battle"/"跳过战斗" 文字，
+        取 y 坐标与当前关卡行最接近的一条并点击，随后等待结算确认并返回 "skipped"；
+        找不到 Skip Battle 文字时回退到原有点击关卡图标逻辑。
 
         Returns:
             "skipped"  — 已执行跳过战斗并确认结算，调用方无需再战斗
             True       — 正常进入编队界面
             False      — 所有关卡均无法进入
         """
+        from module.ocr import ocr as _ocr_engine
+
+        def _find_all_skip_battle_positions(screenshot):
+            """在当前截图中找所有含 'Skip Battle' 或 '跳过战斗' 的文字块中心坐标。"""
+            ocr_result = _ocr_engine.run(screenshot)
+            if not ocr_result.txts or ocr_result.boxes is None:
+                return []
+            positions = []
+            for txt, box in zip(ocr_result.txts, ocr_result.boxes):
+                txt_norm = txt.replace(" ", "").lower()
+                if "skipbattle" in txt_norm or "跳过战斗" in txt:
+                    cx = float((box[0][0] + box[2][0]) / 2)
+                    dy = float((box[0][1] + box[2][1]) / 2)
+                    positions.append((cx, dy, txt))
+            return positions
+
         for lv_idx, lv in enumerate(level):
             for retry in range(3):
                 log.debug(f"{log_prefix}尝试第 {lv_idx + 1} 关 (x={lv[0]}, y={lv[1]}), 第 {retry + 1}/3 次")
-                auto.mouse_click(lv[0], lv[1])
-                sleep(1.5)  # 等待 Enter/Skip Battle overlay 完整渲染
-                auto.mouse_to_blank()
-                for _ in range(10):
+
+                # ---- 策略1：关卡列表页 OCR 找 Skip Battle 按钮（在点击任何入口之前）----
+                if cfg.use_skip_battle:
                     if auto.take_screenshot() is None:
                         sleep(0.3)
                         continue
-                    # 诊断：打印原始 OCR 识别结果，帮助确认按钮文本是否被正确识别
-                    _raw_ocr = auto._run_ocr_for_text()
-                    log.debug(f"{log_prefix}overlay OCR 原始结果: {_raw_ocr}")
-                    # 优先检测 Enter/Skip Battle 弹框（比编队界面更早出现）
-                    # 注意：不能用 find_language_text，它按程序语言过滤中/英文，
-                    # 英文客户端下中文关键词永远不命中；这里用 find_text_element 同时匹配两种语言。
-                    skip_pos = auto.find_text_element(["跳过战斗", "Skip Battle"])
-                    enter_pos = auto.find_text_element(["进入战斗", "Enter Battle", "Enter"])
-                    if skip_pos and enter_pos:
-                        # 只校验方向：Skip Battle 必须在 Enter 下方（Y 坐标更大）
-                        if not (skip_pos[1] > enter_pos[1]):
-                            log.debug(f"{log_prefix}OCR 按钮坐标方向异常 skip={skip_pos} enter={enter_pos}，忽略本次")
-                            skip_pos = False
-                        else:
-                            log.debug(f"{log_prefix}OCR 坐标校验通过 skip={skip_pos} enter={enter_pos} gap={skip_pos[1]-enter_pos[1]}px")
-                    if skip_pos:
-                        if cfg.use_skip_battle:
-                            log.debug(f"{log_prefix}第 {lv_idx + 1} 关检测到跳过战斗按钮，执行跳过")
-                            auto.mouse_click(skip_pos[0], skip_pos[1])
-                            sleep(1)
-                            # 等待结算界面并确认
-                            for _w in range(30):
-                                if auto.take_screenshot() is None:
-                                    continue
-                                if auto.click_element("battle/battle_finish_confirm_assets.png"):
-                                    log.debug(f"{log_prefix}第 {lv_idx + 1} 关跳过战斗结算已确认")
-                                    sleep(0.5)
-                                    return "skipped"
+                    skip_positions = _find_all_skip_battle_positions(auto.screenshot)
+                    if skip_positions:
+                        # 取 y 与当前关卡行最接近的那个
+                        best = min(skip_positions, key=lambda p: abs(p[1] - lv[1]))
+                        log.debug(
+                            f"{log_prefix}关卡列表找到 Skip Battle: '{best[2]}' @ ({best[0]:.0f},{best[1]:.0f}), "
+                            f"对应关卡行 y={lv[1]}"
+                        )
+                        auto.mouse_click(best[0], best[1])
+                        sleep(1.0)
+                        # 检查是否弹出 Enter/Skip Battle 确认弹框
+                        if auto.take_screenshot() is not None:
+                            inner_ocr = auto._run_ocr_for_text()
+                            inner_skip = None
+                            inner_enter = None
+                            for txt, pos in inner_ocr.items():
+                                tn = txt.replace(" ", "").lower()
+                                if "skipbattle" in tn or "跳过战斗" in txt:
+                                    inner_skip = pos
+                                elif "enterbattle" in tn or "进入战斗" in txt or tn == "enter":
+                                    inner_enter = pos
+                            if inner_skip and inner_enter and inner_skip[1] > inner_enter[1]:
+                                log.debug(f"{log_prefix}出现确认弹框，点击 Skip Battle @ {inner_skip}")
+                                auto.mouse_click(inner_skip[0], inner_skip[1])
                                 sleep(0.5)
-                            log.debug(f"{log_prefix}第 {lv_idx + 1} 关等待结算超时，仍视为跳过")
-                            return "skipped"
-                        else:
-                            # 不跳过：点击进入战斗按钮
-                            if not enter_pos:
-                                enter_pos = auto.find_text_element(["进入战斗", "Enter Battle", "Enter"])
-                            if enter_pos:
-                                log.debug(f"{log_prefix}第 {lv_idx + 1} 关找到进入战斗按钮，正常进入")
-                                auto.mouse_click(enter_pos[0], enter_pos[1])
-                                sleep(1)
-                            elif skip_pos:
-                                scale = cfg.set_win_size / 1440
-                                log.debug(f"{log_prefix}第 {lv_idx + 1} 关未识别到进入战斗文本，按 Skip 按钮上方偏移点击")
-                                auto.mouse_click(skip_pos[0], skip_pos[1] - 110 * scale)
-                                sleep(1)
-                                # 等待编队界面
-                                for _e in range(5):
-                                    if auto.take_screenshot() is None:
-                                        continue
-                                    if auto.find_element("teams/identify_assets.png") or auto.find_element(
-                                        "home/first_prompt_assets.png", model="clam"
-                                    ):
-                                        return True
-                                    sleep(0.5)
-                    if auto.find_element("teams/identify_assets.png", take_screenshot=True) or auto.find_element(
-                            "home/first_prompt_assets.png", model="clam", take_screenshot=True
-                    ):
-                        log.debug(f"{log_prefix}第 {lv_idx + 1} 关点击成功，已进入编队界面")
-                        return True
-                    sleep(0.3)
+                        # 等待结算界面出现并确认
+                        for _w in range(30):
+                            if auto.take_screenshot() is None:
+                                sleep(0.3)
+                                continue
+                            if auto.click_element("battle/battle_finish_confirm_assets.png"):
+                                log.debug(f"{log_prefix}第 {lv_idx + 1} 关跳过战斗结算已确认")
+                                sleep(0.5)
+                                return "skipped"
+                            sleep(0.5)
+                        log.debug(f"{log_prefix}第 {lv_idx + 1} 关等待结算超时，仍视为跳过")
+                        return "skipped"
+                    log.debug(f"{log_prefix}关卡列表未找到 Skip Battle 文字，回退点击关卡图标")
+
+                # ---- 策略2（回退）：点击关卡图标进入编队 ----
+                auto.mouse_click(lv[0], lv[1])
+                sleep(1.5)
+                auto.mouse_to_blank()
+                if auto.find_element("teams/identify_assets.png", take_screenshot=True) or auto.find_element(
+                    "home/first_prompt_assets.png", model="clam", take_screenshot=True
+                ):
+                    log.debug(f"{log_prefix}第 {lv_idx + 1} 关点击成功，已进入编队界面")
+                    return True
+                sleep(0.3)
             log.debug(f"{log_prefix}第 {lv_idx + 1} 关 3 次尝试均未进入，降级尝试下一关")
         return False
 
