@@ -150,7 +150,16 @@ def thread_luxcavation(combat_count: int = 1):
                         sleep(0.3)
                         continue
                     # 优先检测 Enter/Skip Battle 弹框（比编队界面更早出现）
-                    skip_pos = auto.find_language_text("跳过战斗", "Skip Battle")
+                    # 注意：不能用 find_language_text，它按程序语言过滤中/英文，
+                    # 英文客户端下中文关键词永远不命中；这里用 find_text_element 同时匹配两种语言。
+                    skip_pos = auto.find_text_element(["跳过战斗", "Skip Battle"])
+                    enter_pos = auto.find_text_element(["进入战斗", "Enter Battle", "Enter"])
+                    if skip_pos and enter_pos:
+                        # 弹框内 Enter 在上、Skip Battle 在下；做一次防御性校验，
+                        # 若坐标异常（Skip 不在 Enter 下方且间距不大），视为误识别。
+                        if not (skip_pos[1] > enter_pos[1] and skip_pos[1] - enter_pos[1] < 300 * (cfg.set_win_size / 1440)):
+                            log.debug(f"{log_prefix}OCR 按钮坐标异常 skip={skip_pos} enter={enter_pos}，忽略本次")
+                            skip_pos = False
                     if skip_pos:
                         if cfg.use_skip_battle:
                             log.debug(f"{log_prefix}第 {lv_idx + 1} 关检测到跳过战斗按钮，执行跳过")
@@ -169,10 +178,16 @@ def thread_luxcavation(combat_count: int = 1):
                             return "skipped"
                         else:
                             # 不跳过：点击进入战斗按钮
-                            enter_pos = auto.find_language_text("进入战斗", "Enter Battle")
+                            if not enter_pos:
+                                enter_pos = auto.find_text_element(["进入战斗", "Enter Battle", "Enter"])
                             if enter_pos:
                                 log.debug(f"{log_prefix}第 {lv_idx + 1} 关找到进入战斗按钮，正常进入")
                                 auto.mouse_click(enter_pos[0], enter_pos[1])
+                                sleep(1)
+                            elif skip_pos:
+                                scale = cfg.set_win_size / 1440
+                                log.debug(f"{log_prefix}第 {lv_idx + 1} 关未识别到进入战斗文本，按 Skip 按钮上方偏移点击")
+                                auto.mouse_click(skip_pos[0], skip_pos[1] - 110 * scale)
                                 sleep(1)
                                 # 等待编队界面
                                 for _e in range(5):
